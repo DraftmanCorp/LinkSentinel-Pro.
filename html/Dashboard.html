@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LinkSentinel Pro. v1.3.5 Dashboard</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="js/moment.min.js"></script>
+    <script src="js/chart.js"></script>
+    <script src="js/chartjs-adapter-moment.js"></script>
+    <script src="js/chartjs-plugin-zoom.js"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="title-container">
+            <img class="icon-title" src="/icon.svg" alt="LinkSentinel">
+            <h1>LinkSentinel</h1>
+            <h1 style="color:steelblue;">Pro.</h1>
+            <h1>Dashboard</h1>
+            <span style="font-size:0.8em; color:#74c0fc; background:rgba(116,192,252,0.12); padding:3px 8px; border-radius:6px; font-weight:600;">v1.3.5</span>
+            <button class="button button-theme" id="toggleThemeBtn" onclick="toggleTheme()" title="Cambia tema Chiaro/Scuro" style="margin-left: 8px;">🌓 Tema</button>
+            <div class="refresh-box">
+                <div class="refresh-label">Next refresh in</div>
+                <div id="refreshCountdown" style="color:steelblue; font-size:2em; font-weight:bold; font-family:monospace;">--</div>
+                <div class="refresh-sublabel">seconds</div>
+            </div>
+        </div>
+
+        <div class="status-section">
+            <span class="status-label">Server:&nbsp;</span>
+            <span id="webServerStatus" style="font-weight: bold; font-size: 1.05em;">Checking...</span>
+            <span>|</span>
+            <span class="status-label">Live monitor:&nbsp;</span>
+            <span id="statusMessage">Waiting...</span>
+            <span id="liveDiagnosisBadge" class="diag-pill" style="display:none;"></span>
+        </div>
+
+        <div id="startupNotice" style="display:none;">
+            <div class="notice-content">
+                <div class="spinner"></div>
+                <div>
+                    <span class="notice-text">Attendere...</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="buttons-container">
+            <button class="button button-start" id="toggleConfigBtn" onclick="toggleConfigSection()">⚙️ Config</button>
+            <button class="button button-start" id="startHiddenBtn" onclick="sendCommand('start_hidden')">&#x25B6; Start</button>
+            <button class="button button-start" id="startConsoleBtn" onclick="sendCommand('start_console')">&#x2263; Start (With Terminal)</button>
+            <button class="button button-refresh" onclick="refreshAllNow()">&#x21bb; Refresh Logs</button>
+            <button class="button button-stop" id="stopBtn" onclick="sendCommand('stop_logging')">&#x23F9; Stop Logging</button>
+            <button class="button button-shutdown" onclick="if(confirm('Are you sure you want to shut down the web server?')) sendCommand('shutdown')">&#x23F9; Shutdown Server</button>
+            <button class="button button-start" id="resetZoomBtn" onclick="resetZoom()">&#x21bb; Reset Zoom</button>
+        </div>
+
+        <section id="configSection">
+            <h2 style="margin-top: 0; color:steelblue;">⚙️ CONFIGURATION</h2>
+            <h3 style="margin-top: 18px;">UpLink checking interval:</h3>
+            <label>
+                Seconds: <input type="number" id="intervalInput" min="1" max="3600" style="margin-left: 8px; width: 70px;">
+            </label>
+
+            <h3 style="margin-top: 20px;">Logs &amp; Notifications:</h3>
+            <label class="config-checkbox-row"><input type="checkbox" id="enableTxt"> Enable creation of log .TXT file</label><br>
+            <label class="config-checkbox-row"><input type="checkbox" id="enableCsv"> Enable creation of log .CSV file</label><br>
+            <label class="config-checkbox-row"><input type="checkbox" id="enableChart"> Enable creation of Chart .html file (Requires .CSV file creation)</label><br>
+            <label class="config-checkbox-row"><input type="checkbox" id="enableNotifications"> Enable Windows tray notifications on disconnect / recovery</label><br>
+            <label class="config-checkbox-row"><input type="checkbox" id="autoStartInput"> Start logging automatically when the app starts/restarts.</label>
+
+            <h3 style="margin-top: 20px;">Target list:</h3>
+            <table id="targetsTable">
+                <thead>
+                    <tr>
+                        <th>Name <span style="color: grey; font-size: 13px;">(es.: Google)</span></th>
+                        <th>Type <span style="font-size: 13px; color: grey;">(Web/Ping)</span></th>
+                        <th>Host/IP <span style="font-size: 13px; color: grey;">(es.: https://... or 192.168.1.1)</span></th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+            <button class="addtarget" type="button" onclick="addTargetRow()">➕ Add Target</button>
+            <button class="saveconfig" type="button" onclick="saveFullConfig()">💾 Save Config</button>
+            <span id="configSaveStatus"></span>
+        </section>
+
+        <div class="logs-toolbar">
+            <label for="csvFileSelector">📂 Log storico:</label>
+            <select id="csvFileSelector" onchange="loadSelectedCsv()">
+                <option value="">⟳ Live (oggi)</option>
+            </select>
+            <span id="csvSelectorMsg" style="color:#bbbdc5; font-size:0.85em;"></span>
+            <button class="button button-refresh" onclick="openSummaryReport()" style="padding:6px 14px; font-size:0.85em;">📊 Report</button>
+            <button class="button button-refresh" onclick="exportLog('csv')" style="padding:6px 12px; font-size:0.85em;">📥 CSV</button>
+            <button class="button button-refresh" onclick="exportLog('txt')" style="padding:6px 12px; font-size:0.85em;">📄 TXT</button>
+            <button class="button button-refresh" onclick="openLogsFolder()" style="padding:6px 12px; font-size:0.85em;">📁 Cartella Logs</button>
+        </div>
+
+        <div class="chart-container">
+            <canvas id="liveChart"></canvas>
+        </div>
+
+        <div class="diag-legend-bar" aria-label="Legenda fasce diagnostica">
+            <span class="diag-legend-chip"><span class="diag-swatch" style="background:rgba(255,50,50,0.45);"></span> Total Down (ISP + Locale)</span>
+            <span class="diag-legend-chip"><span class="diag-swatch" style="background:rgba(255,165,0,0.45);"></span> WAN Down (ISP)</span>
+            <span class="diag-legend-chip"><span class="diag-swatch" style="background:rgba(255,220,0,0.45);"></span> Local Down (Router/Switch)</span>
+            <span class="diag-legend-chip"><span class="diag-swatch" style="background:rgba(180,80,255,0.45);"></span> Partial Down</span>
+        </div>
+
+        <div id="uptime-summary" class="uptime-summary"></div>
+        <div id="customLegend" class="legend-container"></div>
+
+        <div class="footer">
+            <span id="chartMessage"></span>
+            <span id="credits">&copy; LinkSentinel Pro. v1.3.5 - intellectual property of DraftmanCorp - <a href="https://github.com/DraftmanCorp/LinkSentinel-Pro./blob/main/LICENSE" target="_blank">License</a> and <a href="https://github.com/DraftmanCorp/LinkSentinel-Pro./releases" target="_blank">Official Repo</a> - 2026.</span>
+        </div>
+    </div>
+
+    <script src="js/dashboard_chart_logic.js" defer></script>
+    <script>
+        function toggleConfigUI(enabled) {
+            const section = document.getElementById('configSection');
+            const inputs = section ? section.querySelectorAll('input, button, select') : [];
+            const toggleConfigBtn = document.getElementById('toggleConfigBtn');
+
+            if (!section) return;
+
+            inputs.forEach(el => {
+                el.disabled = !enabled;
+                el.classList.toggle('disabled-config-item', !enabled);
+            });
+
+            if (toggleConfigBtn) {
+                toggleConfigBtn.disabled = !enabled;
+                toggleConfigBtn.title = enabled ? "" : "To change the configuration you must first stop logging.";
+                toggleConfigBtn.classList.toggle('disabled-config-item', !enabled);
+            }
+
+            section.classList.toggle('config-locked', !enabled);
+        }
+
+        function createTargetRow(target = { Name: '', Type: 'Web', Url: '' }) {
+            const row = document.createElement('tr');
+
+            const nameCell = document.createElement('td');
+            const nameInput = document.createElement('input');
+            nameInput.type = 'text';
+            nameInput.className = 'target-name-input';
+            nameInput.placeholder = 'Name';
+            nameInput.value = target.Name || '';
+            nameCell.appendChild(nameInput);
+
+            const typeCell = document.createElement('td');
+            const typeSelect = document.createElement('select');
+            typeSelect.className = 'target-type-select';
+
+            const optionWeb = document.createElement('option');
+            optionWeb.value = 'Web';
+            optionWeb.textContent = 'Web (HTTP/S)';
+            typeSelect.appendChild(optionWeb);
+
+            const optionPing = document.createElement('option');
+            optionPing.value = 'Ping';
+            optionPing.textContent = 'Ping (ICMP)';
+            typeSelect.appendChild(optionPing);
+
+            typeSelect.value = (target.Type && target.Type.toLowerCase() === 'ping') ? 'Ping' : 'Web';
+            typeCell.appendChild(typeSelect);
+
+            const hostCell = document.createElement('td');
+            const hostInput = document.createElement('input');
+            hostInput.type = 'text';
+            hostInput.className = 'target-host-input';
+            hostInput.value = target.Url || '';
+
+            const updatePlaceholder = () => {
+                hostInput.placeholder = typeSelect.value === 'Ping'
+                    ? 'Host/IP (es.: 192.168.1.1 or example.com)'
+                    : 'Host (es.: http://... or https://...)';
+            };
+            updatePlaceholder();
+            typeSelect.onchange = updatePlaceholder;
+            hostCell.appendChild(hostInput);
+
+            const actionCell = document.createElement('td');
+            actionCell.style.textAlign = 'center';
+            actionCell.style.whiteSpace = 'nowrap';
+
+            const testButton = document.createElement('button');
+            testButton.type = 'button';
+            testButton.textContent = '⚡';
+            testButton.className = 'remove-btn';
+            testButton.title = 'Testa target ora';
+            testButton.style.marginRight = '4px';
+
+            const testBadge = document.createElement('span');
+            testBadge.style.fontSize = '0.78em';
+            testBadge.style.marginRight = '4px';
+
+            testButton.onclick = async () => {
+                const urlVal = hostInput.value.trim();
+                if (!urlVal) {
+                    testBadge.textContent = '⚠️';
+                    return;
+                }
+                testBadge.textContent = '⏳';
+                testButton.disabled = true;
+                try {
+                    const r = await fetch('/api/test_target', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            Name: nameInput.value.trim() || 'Test',
+                            Type: typeSelect.value,
+                            Url: urlVal
+                        })
+                    });
+                    const res = await r.json();
+                    if (res.ok) {
+                        testBadge.textContent = `✅${res.latency}ms`;
+                        testBadge.style.color = 'lightgreen';
+                    } else {
+                        testBadge.textContent = '❌';
+                        testBadge.style.color = '#ff6b6b';
+                    }
+                } catch (e) {
+                    testBadge.textContent = '❌';
+                    testBadge.style.color = '#ff6b6b';
+                } finally {
+                    testButton.disabled = false;
+                }
+            };
+
+            const removeButton = document.createElement('button');
+            removeButton.type = 'button';
+            removeButton.textContent = '❌';
+            removeButton.className = 'remove-btn';
+            removeButton.title = 'Rimuovi target';
+            removeButton.onclick = () => row.remove();
+
+            actionCell.appendChild(testButton);
+            actionCell.appendChild(testBadge);
+            actionCell.appendChild(removeButton);
+
+            row.appendChild(nameCell);
+            row.appendChild(typeCell);
+            row.appendChild(hostCell);
+            row.appendChild(actionCell);
+            return row;
+        }
+
+        async function loadConfig() {
+            try {
+                const response = await fetch('/config');
+                if (!response.ok) return;
+                const config = await response.json();
+
+                document.getElementById('intervalInput').value = config.intervalSeconds || 5;
+                document.getElementById('enableTxt').checked = !!config.enableTxtLog;
+                document.getElementById('enableCsv').checked = !!config.enableCsvLog;
+                document.getElementById('enableChart').checked = !!config.enableChartHtml;
+                document.getElementById('enableNotifications').checked = config.enableNotifications !== false;
+                document.getElementById('autoStartInput').checked = !!config.autoStart;
+
+                const tableBody = document.querySelector('#targetsTable tbody');
+                if (!tableBody) return;
+                tableBody.innerHTML = '';
+                (config.targets || []).forEach(target => {
+                    tableBody.appendChild(createTargetRow(target));
+                });
+            } catch (e) {
+                console.error('Error loading config:', e);
+            }
+        }
+
+        function addTargetRow() {
+            const tableBody = document.querySelector('#targetsTable tbody');
+            if (tableBody) {
+                tableBody.appendChild(createTargetRow({ Name: '', Type: 'Web', Url: '' }));
+            }
+        }
+
+        async function saveFullConfig() {
+            const statusEl = document.getElementById('configSaveStatus');
+            const setStatus = (msg, color) => {
+                if (statusEl) {
+                    statusEl.textContent = msg;
+                    statusEl.style.color = color;
+                }
+            };
+
+            const rawInterval = parseInt(document.getElementById('intervalInput').value, 10);
+            if (isNaN(rawInterval) || rawInterval < 1) {
+                setStatus("❌ L'intervallo deve essere almeno 1 secondo.", 'red');
+                return;
+            }
+
+            const enableTxt = document.getElementById('enableTxt').checked;
+            const enableCsv = document.getElementById('enableCsv').checked;
+            const enableChart = document.getElementById('enableChart').checked;
+            const enableNotifications = document.getElementById('enableNotifications').checked;
+            const autoStart = document.getElementById('autoStartInput').checked;
+
+            const targets = Array.from(document.querySelectorAll('#targetsTable tbody tr')).map(row => {
+                const nameInput = row.querySelector('.target-name-input');
+                const typeSelect = row.querySelector('.target-type-select');
+                const hostInput = row.querySelector('.target-host-input');
+                return {
+                    Name: nameInput ? nameInput.value.trim() : '',
+                    Type: typeSelect ? typeSelect.value : 'Web',
+                    Url: hostInput ? hostInput.value.trim() : ''
+                };
+            }).filter(t => t.Name && t.Url);
+
+            if (targets.length === 0) {
+                setStatus("❌ Inserisci almeno un target valido (Nome e Host/IP).", 'red');
+                return;
+            }
+
+            const seenNames = new Set();
+            for (const t of targets) {
+                const key = t.Name.toLowerCase();
+                if (seenNames.has(key)) {
+                    setStatus(`❌ Nome target duplicato: '${t.Name}'. Usa nomi univoci.`, 'red');
+                    return;
+                }
+                seenNames.add(key);
+
+                if (t.Type === 'Web' && !/^https?:\/\/.+/i.test(t.Url)) {
+                    setStatus(`❌ Il target Web '${t.Name}' deve iniziare con http:// o https://.`, 'red');
+                    return;
+                }
+                if (t.Type === 'Ping') {
+                    if (/^https?:\/\//i.test(t.Url)) {
+                        setStatus(`❌ Il target Ping '${t.Name}' non deve iniziare con http:// o https://.`, 'red');
+                        return;
+                    }
+                    if (/[\s\/]/.test(t.Url) || t.Url.startsWith('-')) {
+                        setStatus(`❌ Host/IP Ping non valido per '${t.Name}'.`, 'red');
+                        return;
+                    }
+                }
+            }
+
+            const payload = {
+                intervalSeconds: rawInterval,
+                enableTxtLog: enableTxt,
+                enableCsvLog: enableCsv,
+                enableChartHtml: enableChart,
+                enableNotifications: enableNotifications,
+                autoStart: autoStart,
+                targets: targets
+            };
+
+            try {
+                const response = await fetch('/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const resData = await response.json().catch(() => ({}));
+
+                if (response.ok) {
+                    setStatus("✅ Configuration saved.", 'lightgreen');
+                    if (typeof window._setRefreshInterval === 'function') {
+                        window._setRefreshInterval(rawInterval);
+                    }
+                    if (typeof window.updateLiveChartData === 'function') {
+                        window.updateLiveChartData();
+                    }
+                } else {
+                    setStatus(`❌ ${resData.message || 'Errore nel salvataggio.'}`, 'red');
+                }
+            } catch (e) {
+                console.error('Error saving config:', e);
+                setStatus("❌ Errore nel salvataggio.", 'red');
+            }
+        }
+
+        function toggleConfigSection() {
+            const configSection = document.getElementById('configSection');
+            if (!configSection) return;
+            configSection.classList.toggle('config-visible');
+            if (configSection.classList.contains('config-visible')) {
+                const statusEl = document.getElementById('configSaveStatus');
+                if (statusEl) statusEl.textContent = '';
+                loadConfig();
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', loadConfig);
+    </script>
+</body>
+</html>

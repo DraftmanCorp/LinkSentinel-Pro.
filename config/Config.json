@@ -1,0 +1,21 @@
+{
+    "intervalSeconds": 3,
+    "enableTxtLog": true,
+    "enableCsvLog": true,
+    "enableChartHtml": true,
+    "enableNotifications": true,
+    "autoStart": false,
+    "monitoring_running": false,
+    "targets": [
+        {
+            "Name": "CCTV Side",
+            "Type": "Ping",
+            "Url": "192.168.1.204"
+        },
+        {
+            "Name": "CCTV Back",
+            "Type": "Ping",
+            "Url": "192.168.1.205"
+        }
+    ]
+}
